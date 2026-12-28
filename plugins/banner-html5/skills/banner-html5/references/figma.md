@@ -11,5 +11,9 @@ URL: `figma.com/design/<fileKey>/Nome?node-id=12-345` → fileKey = `<fileKey>`,
 4. `get_design_context` só se faltar algo (cor, fonte, texto), e sempre num node pequeno, nunca na página.
 5. Assets: o mais barato é o usuário exportar do Figma direto para `<campanha>/_figma/<formato>/` com os nomes certos. Se não der, use `download_assets` nos nodes específicos.
 
+## Backup
+Exporte todos os frames candidatos com `download_assets` (png, escala 1, imagem `export`), monte a folha com `banner.py opcoes` e deixe o editor escolher olhando. Não use `get_screenshot` para isso.
+
 ## Sem Figma (prints)
+Prints servem só para medir o layout, nunca para o backup.
 Peça um print por frame, recortado no tamanho exato do formato e com zoom de 100%. Meça as posições pelo print e peça os assets exportados.

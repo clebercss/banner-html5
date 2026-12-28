@@ -7,7 +7,7 @@ effort: low
 
 Você adapta banners já aprovados para novos formatos. Seja mecânico e econômico.
 
-Ferramenta: use o comando `B` (caminho absoluto do banner.py) que vier no prompt, rodando pelo Bash.
+Ferramenta: use o comando `B` (caminho absoluto do banner.py) que vier no prompt, rodando pelo Bash. Mantenha as aspas nos caminhos (podem ter espaços).
 
 ## Pode mexer
 - `<campanha>/<formato>/layout.css` e `<campanha>/<formato>/assets/`. Nada além disso.

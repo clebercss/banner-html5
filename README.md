@@ -7,7 +7,7 @@ O plugin instala:
 - o subagente `banner-adaptador`, que roda em Sonnet com esforço baixo e adapta o master para os outros formatos.
 
 ## 1. Dependências
-Precisa ter **Python 3.8+**, **Node.js** e **Chrome ou Edge** instalados (o navegador gera o backup JPG do último frame no `zip`). O Pillow e o svgo a skill instala sozinha no primeiro uso (`banner.py setup`). O pngquant é opcional e reduz mais o peso dos PNG (baixe em pngquant.org e coloque no PATH).
+Para animar e comprimir, a skill precisa de **Python**, **Pillow**, **Node.js** e **svgo**. O Claude confere no início e, com a autorização do editor, instala tudo o que faltar em `~/.banner-html5`, sem senha de administrador (`scripts/instalar.sh` no Mac, `scripts/instalar.ps1` no Windows). O pngquant é opcional e reduz mais o peso dos PNG.
 
 ## 2. Instalar o plugin
 ```bash
@@ -18,8 +18,12 @@ claude plugin install banner-html5@banners-html5
 ```
 Para testar localmente, sem GitHub, use o caminho desta pasta no lugar de `clebercss/banner-html5`.
 
-## 3. Figma (opcional)
-Instale e autorize o conector do Figma (`/mcp`). Sem ele, a skill trabalha com prints.
+## 3. Figma
+Instale e autorize o conector do Figma (`/mcp`). Sem ele, a skill monta o layout por prints, mas o backup precisa do frame exportado do Figma.
+
+## O que o editor decide
+- **Master:** qual formato é animado e aprovado primeiro, antes de desdobrar.
+- **Backup:** qual frame do Figma vira o backup de cada formato, escolhido em imagens numeradas. Print não é aceito.
 
 ## Uso
 ```

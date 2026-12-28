@@ -10,15 +10,19 @@ Cada formato é independente: tem o próprio index.html, base.css, timeline.js, 
                                                                maiores até caber (originais em _originais/)
   python banner.py check    <campanha> [formatos...] [--raw]    valida peso, duração, clickTag e assets
   python banner.py zip      <campanha> [formatos...]            gera _entrega/<campanha>_<formato>.zip (só os OK)
-                                                               e o backup <campanha>_<formato>_backup.jpg (último frame)
-            [--nome cliente_card] [--versao v2] [--data MMAA]  nomeia zip e backup com o mesmo nome:
+                                                               e avisa quais formatos estão sem backup
+            [--nome cliente_card] [--versao v2] [--data MMAA]  nomeia zip e backup com o mesmo nome (vale no zip e no backup):
                                                                cliente_card_<formato>[_versao]-MMAA (.zip / .jpg);
                                                                MMAA = mês e ano atuais se omitido; guardado em entrega.txt
+  python banner.py opcoes   <campanha> [formatos...]            junta os frames de _figma/backup/<formato>/*.png numa imagem
+                                                               numerada por formato, para o editor escolher o backup olhando
+  python banner.py backup   <campanha> <formato> <imagem>       gera o backup .jpg em _entrega/ a partir do
+                                                               frame exportado do Figma que o editor escolheu
   python banner.py validar  <campanha> [formatos...]            valida os zips de _entrega/ (qualquer nome, lote incluso)
                                                                pelas regras do H5 Validator (CM360)
   python banner.py preview  <campanha>                          gera <campanha>/index.html só com os formatos prontos
-  python banner.py setup                                        confere e instala o que faltar (Pillow, svgo)
 
+Ferramentas (Pillow, svgo): instaladas por instalar.sh (Mac) ou instalar.ps1 (Windows) em ~/.banner-html5.
 Grupos: todos, g200, g150, g50, g60. Sem formatos = todas as pastas WxH da campanha.
 Formatos aceitam texto livre ("300 x 250, 728X90"), variações (480x320v1) e formatos novos
 com limites: 300x600:150:30 (KB:segundos).
@@ -27,11 +31,11 @@ Peso: 1 KB = 1000 bytes (conservador). Critério padrão: tamanho do .zip; --raw
 """
 import datetime
 import io
+import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
@@ -39,6 +43,10 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 TEMPLATE = AQUI.parent / 'templates'
 KB = 1000
+# ferramentas instaladas pelo instalar.sh / instalar.ps1 (a máquina tem prioridade para o Node)
+CASA = Path(os.environ.get('BANNER_HTML5_HOME') or Path.home() / '.banner-html5')
+os.environ['PATH'] = os.pathsep.join([str(CASA / 'node_modules' / '.bin'), os.environ.get('PATH', ''),
+                                      str(CASA / 'node' / 'bin'), str(CASA / 'node')])
 
 # formato: (peso máximo em KB, duração máxima em s)
 FORMATOS = {
@@ -248,15 +256,9 @@ def cmd_otimizar(camp, nomes, q):
                         mexidos.append(a.name)
         st = 'OK' if peso <= lim else 'AINDA ACIMA'
         print(f'{f}: {antes / KB:.1f} -> {peso / KB:.1f}/{lim / KB:.0f}KB {st} | comprimidos: {", ".join(mexidos) or "nenhum"}')
-    falta = []
-    if not ferr['pngquant'] and not pil:
-        falta.append('PNG: instale pngquant ou "pip install pillow"')
-    if not pil:
-        falta.append('JPG: "pip install pillow"')
-    if not ferr['svgo']:
-        falta.append('SVG: minificação básica (svgo dá mais ganho: "npm i -g svgo")')
+    falta = [n for n, ok in (('Pillow', pil), ('svgo', ferr['svgo'])) if not ok]
     if falta:
-        print('aviso: ' + ' | '.join(falta))
+        print(f'aviso: faltam {", ".join(falta)}: compressão incompleta, rode o instalador da skill')
 
 
 # ---------- check ----------
@@ -418,53 +420,92 @@ def cmd_zip(camp, nomes, nome=None, versao=None, data=None):
             for p in sorted((camp / f).rglob('*')):
                 if p.is_file():
                     zf.write(p, p.relative_to(camp / f).as_posix())
-        print(f'{f}: {z.name} {z.stat().st_size / KB:.1f}KB | {backup(camp, f, dest, bk)}')
+        print(f'{f}: {z.name} {z.stat().st_size / KB:.1f}KB | {situacao_backup(dest, bk)}')
 
 
-NAVEGADORES = ['chrome', 'google-chrome', 'chromium', 'chromium-browser', 'msedge',
-               r'C:\Program Files\Google\Chrome\Application\chrome.exe',
-               r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
-               r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-               r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
-               '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-               '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+def situacao_backup(dest, nome):
+    jpg = dest / f'{nome}.jpg'
+    return f'{jpg.name} {jpg.stat().st_size / KB:.1f}KB' if jpg.exists() else 'SEM BACKUP (o editor escolhe o frame no Figma)'
 
 
-def navegador():
-    for n in NAVEGADORES:
-        c = shutil.which(n) or (n if Path(n).is_file() else None)
-        if c:
-            return c
+def fonte_rotulo(ImageFont, tam):
+    """Arial do sistema (tem acentos); a fonte embutida do Pillow não tem."""
+    for f in ('arial.ttf', '/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Helvetica.ttc', 'DejaVuSans.ttf'):
+        try:
+            return ImageFont.truetype(f, tam)
+        except OSError:
+            pass
+    return ImageFont.load_default(tam)
 
 
-def backup(camp, f, dest, nome=None):
-    """Último frame do animado em JPG (headless Chrome/Edge com tempo virtual além do fim da animação)."""
-    nav = navegador()
-    if not nav:
-        return 'backup pulado (instale Chrome ou Edge)'
+def cmd_opcoes(camp, nomes):
+    """Uma imagem por formato com os frames candidatos, numerados e em tamanho real."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        sair('Pillow não instalado (rode o instalador da skill)')
+    raiz = camp / '_figma' / 'backup'
+    m, rot = 24, 34  # margem e altura do rótulo
+    fonte = fonte_rotulo(ImageFont, 18)
+    for f in formatos(camp, nomes):
+        arqs = sorted((raiz / f).glob('*.png'), key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', p.name)])
+        if not arqs:
+            print(f'{f}: nenhum frame em {raiz / f}')
+            continue
+        w, h = map(int, wh(f))
+        cel = max(w, 220)
+        cols = min(len(arqs), max(1, 1300 // (cel + m)))
+        lins = -(-len(arqs) // cols)
+        folha = Image.new('RGB', (m + cols * (cel + m), m + lins * (rot + h + m)), '#e9e9e9')
+        d = ImageDraw.Draw(folha)
+        for i, p in enumerate(arqs):
+            x, y = m + (i % cols) * (cel + m), m + (i // cols) * (rot + h + m)
+            nome = unicodedata.normalize('NFC', re.sub(r'^\d+[_-]', '', p.stem))  # o Mac separa os acentos
+            txt = f'{i + 1} | {nome}'
+            while d.textlength(txt, fonte) > cel and len(txt) > 4:
+                txt = txt[:-1]
+            d.text((x, y), txt, fill='#111111', font=fonte)
+            im = Image.open(p).convert('RGBA')
+            im.thumbnail((w, h), Image.LANCZOS)
+            y += rot
+            d.rectangle((x - 1, y - 1, x + im.width, y + im.height), fill='white', outline='#999999')
+            folha.paste(im, (x, y), im)
+        saida = raiz / f'opcoes_{f}.png'
+        folha.save(saida, optimize=True)
+        print(f'{f}: {saida} | ' + ' | '.join(f'{i + 1}={p.name}' for i, p in enumerate(arqs)))
+
+
+def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
+    """Converte o frame exportado do Figma em JPG no tamanho e no peso do formato. Não captura o animado."""
+    f = formatos(camp, [fmt])[0]
+    src = Path(imagem).expanduser()
+    if not src.is_file():
+        sair(f'imagem não encontrada: {src}')
+    try:
+        from PIL import Image
+    except ImportError:
+        sair('Pillow não instalado (rode o instalador da skill)')
     w, h = map(int, wh(f))
-    png = dest / f'_{f}.png'
-    from PIL import Image, ImageStat
-    im = None
-    for _ in range(5):  # às vezes o headless captura antes de carregar: tela lisa = tenta de novo
-        with tempfile.TemporaryDirectory() as perfil:
-            subprocess.run([nav, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--run-all-compositor-stages-before-draw',
-                            f'--user-data-dir={perfil}', f'--window-size={w},{h}', '--virtual-time-budget=32000',
-                            f'--screenshot={png}', (camp / f / 'index.html').as_uri()], capture_output=True, timeout=120)
-        if png.exists():
-            im = Image.open(png).convert('RGB').crop((0, 0, w, h))
-            png.unlink()
-            if max(ImageStat.Stat(im).stddev) > 2:
-                break
-            im = None
-    if im is None:
-        return 'backup FALHOU (confira o animado no navegador)'
-    jpg = dest / f'{nome or camp.name + "_" + f + "_backup"}.jpg'
+    im = Image.open(src)
+    esc = im.width / w
+    if esc < 1 or im.width * h != im.height * w:
+        sair(f'imagem {im.width}x{im.height} não corresponde ao formato {f}: exporte o frame do Figma em 1x ou maior, sem corte')
+    im = im.convert('RGBA')
+    fundo = Image.new('RGBA', im.size, 'white')
+    im = Image.alpha_composite(fundo, im).convert('RGB')
+    if im.size != (w, h):
+        im = im.resize((w, h), Image.LANCZOS)
+    dest = camp / '_entrega'
+    dest.mkdir(exist_ok=True)
+    jpg = dest / f'{nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]}.jpg'
+    lim = limites(f)[0] * KB
     for q in (100, 95, 90, 85, 80, 75, 70, 60, 50):  # só baixa a qualidade se passar do peso
         im.save(jpg, quality=q, optimize=True, progressive=True)
-        if jpg.stat().st_size <= limites(f)[0] * KB:
+        if jpg.stat().st_size <= lim:
             break
-    return f'{jpg.name} {jpg.stat().st_size / KB:.1f}KB'
+    tam = jpg.stat().st_size
+    st = 'OK' if tam <= lim else 'ACIMA DO PESO'
+    print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB q{q} {st}')
 
 
 # ---------- validar (regras do H5 Validator / Campaign Manager 360, aplicadas ao .zip final) ----------
@@ -578,6 +619,7 @@ def cmd_validar(camp, nomes):
     print(f'{ok}/{total} OK pelas regras do H5 Validator/CM360 (veredito oficial: h5validator.appspot.com/dcm)')
     return ok == total
 
+
 def pronto(pasta):
     """Formato construído: tem index.html, layout preenchido e assets."""
     return ((pasta / 'index.html').exists() and any((pasta / 'assets').glob('*'))
@@ -616,31 +658,8 @@ def cmd_preview(camp):
     print(f'preview: index.html com {total} formato(s) pronto(s): ' + ', '.join(dict.fromkeys(f for _, fs in secoes for f in fs)))
 
 
-def cmd_setup():
-    """Instala só o que falta. Rápido quando já está tudo instalado."""
-    st = []
-    try:
-        import PIL  # noqa: F401
-        st.append('pillow OK')
-    except ImportError:
-        r = subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'pillow'], capture_output=True, text=True)
-        st.append('pillow instalado' if r.returncode == 0 else 'pillow FALHOU (rode: python -m pip install pillow)')
-    if shutil.which('svgo'):
-        st.append('svgo OK')
-    elif shutil.which('npm'):
-        r = subprocess.run([shutil.which('npm'), 'i', '-g', 'svgo'], capture_output=True, text=True)
-        st.append('svgo instalado' if r.returncode == 0 else 'svgo FALHOU (rode: npm i -g svgo)')
-    else:
-        st.append('svgo ausente: instale o Node.js (nodejs.org) e rode npm i -g svgo')
-    if not shutil.which('pngquant'):
-        st.append('pngquant opcional ausente (pngquant.org)')
-    print('setup: ' + ' | '.join(st))
-
-
 def main(argv):
-    if argv[:1] == ['setup']:
-        return cmd_setup()
-    if len(argv) < 2 or argv[0] not in ('novo', 'clonar', 'otimizar', 'check', 'zip', 'validar', 'preview'):
+    if len(argv) < 2 or argv[0] not in ('novo', 'clonar', 'otimizar', 'check', 'zip', 'opcoes', 'backup', 'validar', 'preview'):
         print(__doc__)
         sys.exit(1)
     cmd, camp, resto = argv[0], Path(argv[1]).expanduser().resolve(), argv[2:]
@@ -676,6 +695,12 @@ def main(argv):
         sys.exit(0 if cmd_check(camp, nomes, usar_raw) else 1)
     elif cmd == 'zip':
         cmd_zip(camp, nomes, **opc)
+    elif cmd == 'opcoes':
+        cmd_opcoes(camp, nomes)
+    elif cmd == 'backup':
+        if len(nomes) != 2:
+            sair('use: backup <campanha> <formato> <imagem exportada do Figma>')
+        cmd_backup(camp, nomes[0], nomes[1], **opc)
     elif cmd == 'validar':
         sys.exit(0 if cmd_validar(camp, nomes) else 1)
     elif cmd == 'preview':
