@@ -18,7 +18,7 @@ Cada formato é independente: tem o próprio index.html, base.css, timeline.js, 
                                                                MMAA = mês e ano atuais se omitido; guardado em entrega.txt
   python banner.py opcoes   <campanha> [formatos...]            junta os frames de _figma/backup/<formato>/*.png numa imagem
                                                                numerada por formato, para o editor escolher o backup olhando
-  python banner.py backup   <campanha> <formato> <imagem>       gera o backup .jpg em _entrega/ a partir do
+  python banner.py backup   <campanha> <formato> <imagem> [--png]gera o backup .jpg em _entrega/ a partir do
                                                                frame exportado do Figma que o editor escolheu
   python banner.py validar  <campanha> [formatos...]            valida os zips de _entrega/ (qualquer nome, lote incluso)
                                                                pelas regras do H5 Validator (CM360)
@@ -449,8 +449,8 @@ def cmd_zip(camp, nomes, nome=None, versao=None, data=None):
 
 
 def situacao_backup(dest, nome):
-    jpg = dest / f'{nome}.jpg'
-    return f'{jpg.name} {jpg.stat().st_size / KB:.1f}KB' if jpg.exists() else 'SEM BACKUP (o editor escolhe o frame no Figma)'
+    arq = next((a for a in (dest / f'{nome}.jpg', dest / f'{nome}.png') if a.exists()), None)
+    return f'{arq.name} {arq.stat().st_size / KB:.1f}KB' if arq else 'SEM BACKUP (o editor escolhe o frame no Figma)'
 
 
 def fonte_rotulo(ImageFont, tam):
@@ -500,8 +500,8 @@ def cmd_opcoes(camp, nomes):
         print(f'{f}: {saida} | ' + ' | '.join(f'{i + 1}={p.name}' for i, p in enumerate(arqs)))
 
 
-def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
-    """Converte o frame exportado do Figma em JPG no tamanho e no peso do formato. Não captura o animado."""
+def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None, png=False):
+    """Converte o frame exportado do Figma em JPG (ou PNG sem perda) no tamanho e no peso do formato. Não captura o animado."""
     f = formatos(camp, [fmt])[0]
     src = Path(imagem).expanduser()
     if not src.is_file():
@@ -524,12 +524,21 @@ def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
     dest.mkdir(exist_ok=True)
     jpg = dest / f'{nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]}.jpg'
     lim = limites(f)[0] * KB
+    outro = jpg.with_suffix('.jpg' if png else '.png')
+    if png:
+        arq = jpg.with_suffix('.png')
+        im.save(arq, optimize=True)
+        outro.unlink(missing_ok=True)  # um backup só por formato
+        tam = arq.stat().st_size
+        print(f'{f}: {arq.name} {tam / KB:.1f}/{lim / KB:.0f}KB sem perda ' + ('OK' if tam <= lim else 'ACIMA DO PESO (use JPG)'))
+        return
     ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, w * h * 6)  # imagem detalhada em q100 estoura o buffer padrão
     # cor em resolução total (4:4:4), senão texto e bordas de cores vivas borram; só cede se passar do peso
     for q, croma in [(q, 0) for q in (100, 95, 90, 85, 80)] + [(q, 2) for q in (80, 75, 70, 60, 50)]:
         im.save(jpg, quality=q, subsampling=croma, optimize=True, progressive=True)
         if jpg.stat().st_size <= lim:
             break
+    outro.unlink(missing_ok=True)
     tam = jpg.stat().st_size
     st = 'OK' if tam <= lim else 'ACIMA DO PESO'
     print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB q{q}{" cor reduzida" if croma else ""} {st}')
@@ -729,7 +738,7 @@ def main(argv):
     elif cmd == 'backup':
         if len(nomes) != 2:
             sair('use: backup <campanha> <formato> <imagem exportada do Figma>')
-        cmd_backup(camp, nomes[0], nomes[1], **opc)
+        cmd_backup(camp, nomes[0], nomes[1], png='--png' in resto, **opc)
     elif cmd == 'validar':
         sys.exit(0 if cmd_validar(camp, nomes) else 1)
     elif cmd == 'preview':

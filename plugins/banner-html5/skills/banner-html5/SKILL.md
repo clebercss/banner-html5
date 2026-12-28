@@ -88,7 +88,7 @@ O backup é a imagem estática de cada formato e vem **sempre do frame exportado
 3. Rode `$B opcoes <campanha>`: sai uma imagem por formato (`_figma/backup/opcoes_<formato>.png`) com os frames numerados.
 4. **Mostre as imagens ao editor antes de perguntar**; nunca peça a escolha só pelo nome do frame. Use `SendUserFile` com `display: render`; se não existir, abra os arquivos na tela (`open` no Mac, `start` no Windows).
 5. Pergunte o frame de cada formato com AskUserQuestion: uma pergunta por formato (até 4 por chamada), opções com o mesmo número e nome da imagem (`1 | F1 abertura`), sem "(Recomendado)". Com mais de 4 frames, avise que o número pode ser digitado em "Other". Pergunte mesmo que só exista um frame (opções: "Usar este frame" / "Vou indicar outro").
-6. Rode `$B backup <campanha> <formato> <arquivo escolhido>`. O script confere o tamanho e ajusta o peso.
+6. Rode `$B backup <campanha> <formato> <arquivo escolhido>`. O script confere o tamanho e ajusta o peso. O padrão é JPG; se o editor pedir PNG, acrescente `--png` (sem perda, ideal para arte chapada; confirme se o veículo aceita).
 7. Se um formato não tiver frame no Figma, ou a campanha tiver vindo de prints, peça ao editor o link do frame ou o PNG exportado do Figma. Sem isso, entregue o formato sem backup e avise.
 
 ## 5. Entrega
