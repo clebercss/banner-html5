@@ -524,13 +524,14 @@ def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
     dest.mkdir(exist_ok=True)
     jpg = dest / f'{nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]}.jpg'
     lim = limites(f)[0] * KB
-    for q in (100, 95, 90, 85, 80, 75, 70, 60, 50):  # só baixa a qualidade se passar do peso
-        im.save(jpg, quality=q, optimize=True, progressive=True)
+    # cor em resolução total (4:4:4), senão texto e bordas de cores vivas borram; só cede se passar do peso
+    for q, croma in [(q, 0) for q in (100, 95, 90, 85, 80)] + [(q, 2) for q in (80, 75, 70, 60, 50)]:
+        im.save(jpg, quality=q, subsampling=croma, optimize=True, progressive=True)
         if jpg.stat().st_size <= lim:
             break
     tam = jpg.stat().st_size
     st = 'OK' if tam <= lim else 'ACIMA DO PESO'
-    print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB q{q} {st}')
+    print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB q{q}{" cor reduzida" if croma else ""} {st}')
 
 
 # ---------- validar (regras do H5 Validator / Campaign Manager 360, aplicadas ao .zip final) ----------
