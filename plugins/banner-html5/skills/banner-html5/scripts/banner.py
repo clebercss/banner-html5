@@ -18,7 +18,7 @@ Cada formato é independente: tem o próprio index.html, base.css, timeline.js, 
                                                                MMAA = mês e ano atuais se omitido; guardado em entrega.txt
   python banner.py opcoes   <campanha> [formatos...]            junta os frames de _figma/backup/<formato>/*.png numa imagem
                                                                numerada por formato, para o editor escolher o backup olhando
-  python banner.py backup   <campanha> <formato> <imagem> [--png]gera o backup .jpg em _entrega/ a partir do
+  python banner.py backup   <campanha> <formato> <imagem> [--jpg]gera o backup em _entrega/ a partir do
                                                                frame exportado do Figma que o editor escolheu
   python banner.py validar  <campanha> [formatos...]            valida os zips de _entrega/ (qualquer nome, lote incluso)
                                                                pelas regras do H5 Validator (CM360)
@@ -500,8 +500,9 @@ def cmd_opcoes(camp, nomes):
         print(f'{f}: {saida} | ' + ' | '.join(f'{i + 1}={p.name}' for i, p in enumerate(arqs)))
 
 
-def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None, png=False):
-    """Converte o frame exportado do Figma em JPG (ou PNG sem perda) no tamanho e no peso do formato. Não captura o animado."""
+def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None, so_jpg=False):
+    """Backup a partir do frame exportado do Figma. Se couber no peso, sai sem compressão (PNG igual ao Figma);
+    só acima do limite vira JPG, com a maior qualidade que couber. so_jpg: para veículo que não aceita PNG."""
     f = formatos(camp, [fmt])[0]
     src = Path(imagem).expanduser()
     if not src.is_file():
@@ -512,36 +513,41 @@ def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None, png=False):
         sair('Pillow não instalado (rode o instalador da skill)')
     w, h = map(int, wh(f))
     im = Image.open(src)
-    esc = im.width / w
-    if esc < 1 or im.width * h != im.height * w:
+    if im.width < w or im.width * h != im.height * w:
         sair(f'imagem {im.width}x{im.height} não corresponde ao formato {f}: exporte o frame do Figma em 1x ou maior, sem corte')
-    im = im.convert('RGBA')
-    fundo = Image.new('RGBA', im.size, 'white')
-    im = Image.alpha_composite(fundo, im).convert('RGB')
+    rgba = im.convert('RGBA')
+    intacta = im.format == 'PNG' and im.size == (w, h) and rgba.getextrema()[3][0] == 255
+    im = Image.alpha_composite(Image.new('RGBA', rgba.size, 'white'), rgba).convert('RGB')
     if im.size != (w, h):
         im = im.resize((w, h), Image.LANCZOS)
     dest = camp / '_entrega'
     dest.mkdir(exist_ok=True)
-    jpg = dest / f'{nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]}.jpg'
+    base_nome = nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]
+    png, jpg = dest / f'{base_nome}.png', dest / f'{base_nome}.jpg'
     lim = limites(f)[0] * KB
-    outro = jpg.with_suffix('.jpg' if png else '.png')
-    if png:
-        arq = jpg.with_suffix('.png')
-        im.save(arq, optimize=True)
-        outro.unlink(missing_ok=True)  # um backup só por formato
-        tam = arq.stat().st_size
-        print(f'{f}: {arq.name} {tam / KB:.1f}/{lim / KB:.0f}KB sem perda ' + ('OK' if tam <= lim else 'ACIMA DO PESO (use JPG)'))
-        return
+    if not so_jpg:
+        if intacta:
+            shutil.copy2(src, png)
+        else:
+            im.save(png, optimize=True)
+        if png.stat().st_size > lim:
+            im.save(png, optimize=True)  # ainda sem perda
+        tam = png.stat().st_size
+        if tam <= lim:
+            jpg.unlink(missing_ok=True)  # um backup só por formato
+            print(f'{f}: {png.name} {tam / KB:.1f}/{lim / KB:.0f}KB sem compressão OK')
+            return
+    png.unlink(missing_ok=True)
     ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, w * h * 6)  # imagem detalhada em q100 estoura o buffer padrão
     # cor em resolução total (4:4:4), senão texto e bordas de cores vivas borram; só cede se passar do peso
-    for q, croma in [(q, 0) for q in (100, 95, 90, 85, 80)] + [(q, 2) for q in (80, 75, 70, 60, 50)]:
+    for q, croma in [(q, 0) for q in range(100, 79, -2)] + [(q, 2) for q in range(80, 49, -5)]:
         im.save(jpg, quality=q, subsampling=croma, optimize=True, progressive=True)
         if jpg.stat().st_size <= lim:
             break
-    outro.unlink(missing_ok=True)
     tam = jpg.stat().st_size
-    st = 'OK' if tam <= lim else 'ACIMA DO PESO'
-    print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB q{q}{" cor reduzida" if croma else ""} {st}')
+    print(f'{f}: {jpg.name} {tam / KB:.1f}/{lim / KB:.0f}KB '
+          + ('JPG pedido' if so_jpg else 'comprimido (sem compressão passava do limite)') + f', q{q}'
+          + (', cor reduzida' if croma else '') + (' OK' if tam <= lim else ' ACIMA DO PESO'))
 
 
 # ---------- validar (regras do H5 Validator / Campaign Manager 360, aplicadas ao .zip final) ----------
@@ -738,7 +744,7 @@ def main(argv):
     elif cmd == 'backup':
         if len(nomes) != 2:
             sair('use: backup <campanha> <formato> <imagem exportada do Figma>')
-        cmd_backup(camp, nomes[0], nomes[1], png='--png' in resto, **opc)
+        cmd_backup(camp, nomes[0], nomes[1], so_jpg='--jpg' in resto, **opc)
     elif cmd == 'validar':
         sys.exit(0 if cmd_validar(camp, nomes) else 1)
     elif cmd == 'preview':

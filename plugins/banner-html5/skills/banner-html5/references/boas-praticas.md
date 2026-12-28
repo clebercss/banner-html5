@@ -9,5 +9,5 @@
 - Imagens: JPG para fotos, SVG para vetores, PNG para transparência complexa. Sem assets não usados (o check acusa).
 - `alt` vazio em imagens decorativas; `aria-label` no `#banner` com a mensagem principal.
 - Sem `console.log`, sem bibliotecas pesadas. O motor CSS + JS próprio pesa menos de 2KB.
-- Backup estático: JPG no tamanho do formato, feito a partir do frame do Figma que o editor escolher (`banner.py backup`), nunca de print. Fica em `_entrega/`, fora da pasta do formato.
+- Backup estático: imagem no tamanho do formato, sem compressão enquanto couber no peso, feito a partir do frame do Figma que o editor escolher (`banner.py backup`), nunca de print. Fica em `_entrega/`, fora da pasta do formato.
 - Antes de entregar: `check` sem erros, preview revisado, zip gerado pelo script.
