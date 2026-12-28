@@ -507,7 +507,7 @@ def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
     if not src.is_file():
         sair(f'imagem não encontrada: {src}')
     try:
-        from PIL import Image
+        from PIL import Image, ImageFile
     except ImportError:
         sair('Pillow não instalado (rode o instalador da skill)')
     w, h = map(int, wh(f))
@@ -524,6 +524,7 @@ def cmd_backup(camp, fmt, imagem, nome=None, versao=None, data=None):
     dest.mkdir(exist_ok=True)
     jpg = dest / f'{nome_arquivo(camp, f, nomes_entrega(camp, nome, versao, data))[1]}.jpg'
     lim = limites(f)[0] * KB
+    ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, w * h * 6)  # imagem detalhada em q100 estoura o buffer padrão
     # cor em resolução total (4:4:4), senão texto e bordas de cores vivas borram; só cede se passar do peso
     for q, croma in [(q, 0) for q in (100, 95, 90, 85, 80)] + [(q, 2) for q in (80, 75, 70, 60, 50)]:
         im.save(jpg, quality=q, subsampling=croma, optimize=True, progressive=True)
