@@ -6,6 +6,8 @@ Cada formato é independente: tem o próprio index.html, base.css, timeline.js, 
   python banner.py novo     <campanha> <formatos...>            cria as pastas dos formatos a partir do template
   python banner.py clonar   <campanha> <master> [formatos...]   copia index.html/base.css/timeline.js do master
                                                                (nunca mexe em layout.css nem assets/)
+  python banner.py limpar   <campanha> [formatos...]            tira dos SVGs do Figma o fundo da página e do frame que
+                                                               vêm no export e informa left/top/width de cada camada
   python banner.py otimizar <campanha> [formatos...] [--q 85]   só se o formato passar do peso: comprime os assets
                                                                maiores até caber (originais em _originais/)
   python banner.py check    <campanha> [formatos...] [--raw]    valida peso, duração, clickTag e assets
@@ -175,6 +177,29 @@ def cmd_clonar(camp, master, nomes):
             shutil.copy2(camp / master / arq, pasta / arq)
         saida.append(f + (f' (omitidos: {", ".join(omit)})' if omit else ''))
     print(f'clonado de {master}: ' + (', '.join(saida) or 'nenhum'))
+
+
+# ---------- limpar ----------
+
+def cmd_limpar(camp, nomes):
+    """O export SVG de uma camada do Figma traz um retângulo da página e outro do frame. Só remove quando
+    o segundo tem o tamanho exato do formato; o translate dele dá a posição da camada no frame."""
+    for f in formatos(camp, nomes):
+        w, h = wh(f)
+        padrao = re.compile(
+            r'(<svg\b[^>]*>\s*)<rect width="[\d.]+" height="[\d.]+" fill="[^"]*"/>\s*(<g\b[^>]*>\s*)'
+            rf'<rect width="{w}" height="{h}"(?: transform="translate\((-?[\d.]+)[ ,]+(-?[\d.]+)\)")?[^>]*/>\s*')
+        for a in sorted((camp / f / 'assets').glob('*.svg')):
+            txt = a.read_text(encoding='utf-8')
+            m = padrao.match(txt.lstrip())
+            if not m:
+                extra = ' (ATENÇÃO: há retângulo de fundo fora do padrão, confira)' if re.match(r'\s*<svg\b[^>]*>\s*<rect', txt) else ''
+                print(f'{f}/{a.name}: sem fundo de frame para tirar{extra}')
+                continue
+            a.write_text(m.group(1) + m.group(2) + txt.lstrip()[m.end():], encoding='utf-8')
+            x, y = (-float(v or 0) + 0.0 for v in m.group(3, 4))
+            larg = re.search(r'\bwidth="([\d.]+)"', m.group(1))[1]
+            print(f'{f}/{a.name}: fundo removido | left: {x:g}px; top: {y:g}px; width: {larg}px')
 
 
 # ---------- otimizar ----------
@@ -659,7 +684,7 @@ def cmd_preview(camp):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ('novo', 'clonar', 'otimizar', 'check', 'zip', 'opcoes', 'backup', 'validar', 'preview'):
+    if len(argv) < 2 or argv[0] not in ('novo', 'clonar', 'limpar', 'otimizar', 'check', 'zip', 'opcoes', 'backup', 'validar', 'preview'):
         print(__doc__)
         sys.exit(1)
     cmd, camp, resto = argv[0], Path(argv[1]).expanduser().resolve(), argv[2:]
@@ -689,6 +714,8 @@ def main(argv):
         if not nomes:
             sair('informe o master: clonar <campanha> <master> [formatos...]')
         cmd_clonar(camp, tokens(nomes[:1])[0], nomes[1:])
+    elif cmd == 'limpar':
+        cmd_limpar(camp, nomes)
     elif cmd == 'otimizar':
         cmd_otimizar(camp, nomes, q)
     elif cmd == 'check':

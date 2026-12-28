@@ -61,7 +61,7 @@ Toda campanha precisa ser salva numa pasta local escolhida pelo usuário. Nunca 
 ## 2. Master
 1. Use como master o formato que o editor escolheu no briefing. Se ele não escolheu, volte e pergunte.
 2. `$B novo <campanha> <master>` cria só a pasta do master a partir do template.
-3. Coloque os assets do master em `<master>/assets/`, usando os mesmos nomes de arquivo que valerão para todos os formatos.
+3. Coloque os assets do master em `<master>/assets/`, usando os mesmos nomes de arquivo que valerão para todos os formatos. SVG vindo do Figma: rode `$B limpar <campanha> <master>`, que tira o fundo do frame embutido no export e informa left/top/width de cada camada para o `layout.css`.
 4. Edite `<master>/index.html`: um `<img class="el">` por linha, com ids que descrevem o elemento (`f1-titulo`, `produto`, `cta`).
 5. Edite `<master>/timeline.js` (só o bloco TIMELINE) e `<master>/layout.css`.
 6. Rode `$B otimizar <campanha> <master>`, depois `$B check <campanha> <master>`. O `otimizar` só comprime se o formato passar do peso máximo: dentro do limite, os assets ficam originais. Acima, ele comprime do maior asset ao menor e para assim que cabe. Não comprima imagens por conta própria.
